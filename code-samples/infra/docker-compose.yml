@@ -1,0 +1,53 @@
+# Production-like local stack: Postgres + Django API + Next.js.
+#   cp .env.example .env   # add SECRET_KEY and GROQ_API_KEY
+#   docker compose up --build
+#   open http://localhost:3000
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: tictalk
+      POSTGRES_USER: tictalk
+      POSTGRES_PASSWORD: tictalk
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tictalk -d tictalk"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DEBUG: "False"
+      DATABASE_URL: postgres://tictalk:tictalk@db:5432/tictalk
+      CACHE_URL: dbcache://django_cache
+      ALLOWED_HOSTS: backend,localhost,127.0.0.1
+      # ngrok entries let you test on a phone: `ngrok http 3000`
+      CSRF_TRUSTED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000,https://*.ngrok-free.app,https://*.ngrok-free.dev,https://*.ngrok.app
+      # Local stack runs on plain HTTP; real deployments keep these secure defaults.
+      SECURE_SSL_REDIRECT: "False"
+      SECURE_HSTS_SECONDS: "0"
+      SECURE_COOKIES: "False"
+    volumes:
+      - media:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  media:
